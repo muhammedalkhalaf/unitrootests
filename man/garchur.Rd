@@ -37,7 +37,8 @@ A list of class \code{"garchur"} containing:
   \item{halflife}{Numeric. Half-life of volatility shocks, or \code{NA}
     if \code{alpha + beta >= 1}.}
   \item{loglik}{Numeric. Log-likelihood at convergence.}
-  \item{break_dates}{Integer vector. Estimated break-date indices.}
+  \item{break_dates}{Integer vector. Estimated break dates: the index of the
+    first observation after each break.}
   \item{nobs}{Integer. Number of observations used.}
   \item{pvalue}{Numeric. Simulated p-value.}
   \item{cv1}{Numeric. 1 percent critical value.}
@@ -57,13 +58,13 @@ breaks in the level and GARCH(1,1) errors, the model of Narayan and Liu
 \details{
 The model for the mean equation is:
 \deqn{y_t = a_0 + a_1 t + \rho y_{t-1} + \sum_{j=1}^{m} \gamma_j DU_{jt} + \varepsilon_t}
-where \eqn{DU_{jt} = 1(t > TB_j)}.  The errors follow a GARCH(1,1) process:
+where \eqn{DU_{jt} = 1(t \ge TB_j)}.  The errors follow a GARCH(1,1) process:
 \deqn{h_t = \kappa + \alpha \varepsilon_{t-1}^2 + \beta h_{t-1}}
 The null hypothesis is \eqn{H_0: \rho = 1} (unit root).
 
 Break dates are selected one at a time: each is the date with the largest
 \eqn{|t|} of its dummy in the OLS mean equation that already holds the
-dummies of the dates found before.
+dummies of the dates found before (Narayan and Liu, 2015, equations 3 and 4).
 
 The mean and the variance equation are estimated jointly by Gaussian maximum
 likelihood with \eqn{\kappa > 0}, \eqn{\alpha, \beta \ge 0} and
@@ -71,7 +72,9 @@ likelihood with \eqn{\kappa > 0}, \eqn{\alpha, \beta \ge 0} and
 \eqn{\hat\rho - 1} with a covariance matrix that is robust to non-normal
 errors (inverse information matrix on both sides of the outer product of the
 scores, mean coefficients only). If the likelihood cannot be maximized, all
-estimates are \code{NA} and a warning is given.
+estimates are \code{NA} and a warning is given. The paper does not state the
+covariance matrix or the constraint on \eqn{\alpha + \beta}; both are choices
+of this package.
 
 The distribution under the null hypothesis depends on the sample size, the
 number of breaks, the trimming and the GARCH parameters. It is simulated:
@@ -79,8 +82,13 @@ number of breaks, the trimming and the GARCH parameters. It is simulated:
 normal GARCH(1,1) errors that have the estimated \eqn{\alpha} and
 \eqn{\beta}, go through the same break search and estimation. The critical
 values are the quantiles of these statistics and the p-value is
-\eqn{(1 + \#\{t^* \le t\}) / (\mathrm{nsim} + 1)}. They are not the values
-tabulated by Narayan and Liu (2015).
+\eqn{(1 + \#\{t^* \le t\}) / (\mathrm{nsim} + 1)}.
+
+These critical values are computed by the package and are not those of
+Narayan and Liu (2015, Table 3), which hold for two breaks with a trend at
+the 5 percent level, for 150, 250 and 500 observations, three pairs of GARCH
+parameters and given break fractions (from -4.002 to -3.680). The simulated
+values are further from zero.
 }
 \examples{
 set.seed(42)

@@ -18,6 +18,6 @@ Prints a formatted summary of GARCH unit root test results.
 \examples{
 set.seed(1)
 y <- cumsum(rnorm(60))
-res <- garchur(y, breaks = 2)
+res <- garchur(y, breaks = 1, nsim = 99)
 print(res)
 }

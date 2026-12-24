@@ -33,7 +33,7 @@ test_that("break dates have the largest |t| among all dates, one at a time", {
       d[[paste0("d", b)]] <- as.numeric(tt > new)
       found <- c(found, new)
     }
-    expect_equal(garchur(y, breaks = 2, nsim = 0)$break_dates, sort(found))
+    expect_equal(garchur(y, breaks = 2, nsim = 0)$break_dates, sort(found) + 1L)
   }
 })
 
@@ -41,7 +41,7 @@ test_that("the likelihood is the maximum of the joint Gaussian likelihood", {
   y <- garch_series(11)
   r <- garchur(y, breaks = 1, nsim = 0)
   N <- length(y)
-  X <- cbind(1, (2:N) / N, y[-N], as.numeric(2:N > r$break_dates))
+  X <- cbind(1, (2:N) / N, y[-N], as.numeric(2:N >= r$break_dates))
   ols <- lm.fit(X, y[-1])
   s2 <- mean(ols$residuals^2)
   ll <- function(b, kappa, alpha, beta) {
@@ -87,7 +87,7 @@ test_that("p-value, critical values and decision agree and follow the seed", {
   expect_lt(a$stat, a$cv5)
   expect_lte(a$pvalue, 0.05)
   expect_match(a$decision, "^Reject H0")
-  expect_lte(abs(a$break_dates - 75), 3)
+  expect_lte(abs(a$break_dates - 76), 3)
 })
 
 test_that("without simulation there is no decision", {

@@ -1,3 +1,15 @@
+# unitrootests 1.2.0
+
+All results of `garchur()` change: the statistic, the critical values and, in many series, the decision. Results of version 1.1.3 and earlier should be computed again. The other functions are unchanged.
+
+* The mean and the variance equation are now estimated jointly by maximum likelihood. Earlier versions kept the mean coefficients other than rho at their OLS values and replaced a failed estimation with fixed numbers. A failed estimation now gives `NA` and a warning.
+* The t-ratio uses a covariance matrix that is robust to non-normal errors.
+* Each break date is searched with the dates found before kept in the regression, as in equations (3) and (4) of Narayan and Liu (2015). Earlier versions left the first break out when they searched for the second.
+* The critical values of earlier versions were attributed to the paper but are not in its Table 3. They are replaced by values simulated for the length, the number of breaks, the trimming and the GARCH parameters of the series. The new argument `nsim` sets the number of simulated series (default 499, some seconds); the result has the new elements `pvalue` and `nsim`. Call `set.seed()` to repeat a result.
+* In simulated random walks (146 per case, nominal level 5 percent) the new version rejected in 4.8 to 5.5 percent of the series and version 1.1.3 in 5.5 to 17.1 percent, the largest share with strong ARCH effects.
+* Breaking: `break_dates` holds the first observation after a break, the definition of the paper; it held the last observation before it.
+* Corrected the volume and pages of Narayan and Liu (2015): 50, 391-402.
+
 # unitrootests 1.1.3
 
 * `garchur()`: with a missing value inside the series the statistic was `NA` and the printed decision was "Cannot reject H0". The function now stops and names the positions. If the statistic cannot be computed for another reason, a warning is given and the decision is "Not available".
