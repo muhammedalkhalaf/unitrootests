@@ -14,7 +14,9 @@
 #' Hall-Sheather bandwidth. Critical values are those of Hansen (1995),
 #' interpolated in \eqn{\hat\delta^2}.
 #'
-#' @param x A numeric vector or univariate time series object.
+#' @param x A numeric vector or univariate time series object. Missing values
+#'   inside a series stop with an error; at its start or end they are removed
+#'   with a message.
 #' @param tau A numeric scalar specifying the quantile at which to estimate
 #'   the model. Must satisfy \code{0 < tau < 1}. Default is \code{0.5}.
 #' @param model A character string specifying the deterministic component.
@@ -71,8 +73,8 @@ qadf <- function(x, tau = 0.5, model = "c", max_lags = 8, ic = "aic") {
   if (!is.numeric(x)) {
     stop("'x' must be a numeric vector or time series.", call. = FALSE)
   }
-  x <- as.numeric(x)
   varname <- deparse(substitute(x))
+  x <- .ur_series(as.numeric(x), "x")
 
   if (!is.numeric(tau) || length(tau) != 1L || tau <= 0 || tau >= 1) {
     stop("'tau' must be a single numeric value strictly between 0 and 1.",

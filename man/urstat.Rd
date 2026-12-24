@@ -17,7 +17,9 @@ urstat(
 }
 \arguments{
 \item{x}{A numeric vector, \code{ts} object, or a named list/data frame of
-numeric vectors.}
+numeric vectors. Missing values
+inside a series stop with an error; at its start or end they are removed
+with a message.}
 
 \item{tests}{Character vector of tests to run.  Possible values:
 \code{"ADF"}, \code{"PP"}, \code{"KPSS"}, \code{"ERS"}, \code{"ZA"},

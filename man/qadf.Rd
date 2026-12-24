@@ -5,7 +5,9 @@
 qadf(x, tau = 0.5, model = "c", max_lags = 8, ic = "aic")
 }
 \arguments{
-\item{x}{A numeric vector or univariate time series object.}
+\item{x}{A numeric vector or univariate time series object. Missing values
+inside a series stop with an error; at its start or end they are removed
+with a message.}
 
 \item{tau}{A numeric scalar specifying the quantile at which to estimate
 the model. Must satisfy \code{0 < tau < 1}. Default is \code{0.5}.}

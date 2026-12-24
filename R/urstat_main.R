@@ -5,7 +5,8 @@
 #' decision following the Elder and Kennedy (2001) strategy.
 #'
 #' @param x A numeric vector, \code{ts} object, or a named list/data frame of
-#'   numeric vectors.
+#'   numeric vectors. Missing values inside a series stop with an error; at
+#'   its start or end they are removed with a message.
 #' @param tests Character vector of tests to run.  Possible values:
 #'   \code{"ADF"}, \code{"PP"}, \code{"KPSS"}, \code{"ERS"}, \code{"ZA"},
 #'   \code{"KM"}.  Default \code{"ALL"} runs all supported tests.
@@ -104,6 +105,7 @@ urstat <- function(x,
       message("urstat: skipping '", nm, "' (too few observations or non-numeric).")
       next
     }
+    y   <- .ur_series(y, nm)
     dy  <- diff(y)
     d2y <- diff(dy)
 

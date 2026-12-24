@@ -5,7 +5,9 @@
 garchur(y, breaks = 2L, model = c("ct", "c"), trim = 0.15)
 }
 \arguments{
-\item{y}{Numeric vector. The time-series variable to be tested.}
+\item{y}{Numeric vector. The time-series variable to be tested. Missing values
+inside a series stop with an error; at its start or end they are removed
+with a message.}
 
 \item{breaks}{Integer. Number of structural breaks (1, 2, or 3).
   Default is \code{2}.}

@@ -3,7 +3,9 @@
 #' Implements the trend-GARCH(1,1) unit root test with up to three endogenous
 #' structural breaks proposed by Narayan and Liu (2015).
 #'
-#' @param y Numeric vector. The time-series variable to be tested.
+#' @param y Numeric vector. The time-series variable to be tested. Missing
+#'   values inside the series stop with an error; at its start or end they are
+#'   removed with a message.
 #' @param breaks Integer. Number of structural breaks to estimate: 1, 2, or 3.
 #'   Default is \code{2}.
 #' @param model Character. Deterministic specification: \code{"ct"} (constant
@@ -66,7 +68,7 @@ garchur <- function(y,
   trim   <- as.numeric(trim)
 
   ## ---- Validation ----
-  y <- as.numeric(y)
+  y <- .ur_series(as.numeric(y))
   N <- length(y)
   if (N < 30L)  stop("Insufficient observations (need >= 30, have ", N, ").")
   if (breaks < 1L || breaks > 3L) stop("'breaks' must be 1, 2, or 3.")
@@ -84,11 +86,16 @@ garchur <- function(y,
 
   ## ---- Decision ----
   stat <- result$stat
-  decision <- if (!is.na(stat) && stat < cvs[1L])
+  if (!is.finite(stat))
+    warning("The test statistic could not be computed; no decision is given.",
+            call. = FALSE)
+  decision <- if (!is.finite(stat))
+    "Not available: the statistic could not be computed"
+  else if (stat < cvs[1L])
     "Reject H0 at 1%: Strong evidence of stationarity"
-  else if (!is.na(stat) && stat < cvs[2L])
+  else if (stat < cvs[2L])
     "Reject H0 at 5%: Evidence of stationarity"
-  else if (!is.na(stat) && stat < cvs[3L])
+  else if (stat < cvs[3L])
     "Reject H0 at 10%: Weak evidence of stationarity"
   else
     "Cannot reject H0: Evidence of a unit root"
