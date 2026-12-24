@@ -11,8 +11,8 @@ test_that("a missing value inside the series stops every test", {
 test_that("missing values at the ends are removed with a message", {
   set.seed(1)
   y <- cumsum(rnorm(80))
-  expect_message(a <- garchur(c(NA, y, NA), breaks = 1), "2 missing")
-  expect_equal(a, garchur(y, breaks = 1))
+  expect_message(a <- garchur(c(NA, y, NA), breaks = 1, nsim = 0), "2 missing")
+  expect_equal(a, garchur(y, breaks = 1, nsim = 0))
 })
 
 test_that("no decision is given without a statistic", {

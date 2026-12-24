@@ -1,7 +1,8 @@
 #' GARCH Unit Root Test with Endogenous Structural Breaks
 #'
-#' Implements the trend-GARCH(1,1) unit root test with up to three endogenous
-#' structural breaks proposed by Narayan and Liu (2015).
+#' Tests for a unit root in a regression with a constant, a trend, endogenous
+#' breaks in the level and GARCH(1,1) errors, the model of Narayan and Liu
+#' (2015). Critical values and the p-value are simulated for the series at hand.
 #'
 #' @param y Numeric vector. The time-series variable to be tested. Missing
 #'   values inside the series stop with an error; at its start or end they are
@@ -12,6 +13,10 @@
 #'   plus linear trend, default) or \code{"c"} (constant only).
 #' @param trim Numeric. Trimming proportion for the grid search over break
 #'   dates. Must be between 0.05 and 0.30. Default is \code{0.15}.
+#' @param nsim Integer. Number of simulated series for the critical values and
+#'   the p-value: \code{0} (none, and no decision) or at least 99. Default is
+#'   \code{499}, which takes some seconds. Call \code{set.seed()} first to get
+#'   the same values again.
 #'
 #' @return A list of class \code{"garchur"} containing:
 #' \describe{
@@ -26,11 +31,13 @@
 #'   \item{loglik}{Numeric. Log-likelihood at convergence.}
 #'   \item{break_dates}{Integer vector. Estimated break-date indices.}
 #'   \item{nobs}{Integer. Number of observations used.}
+#'   \item{pvalue}{Numeric. Simulated p-value.}
 #'   \item{cv1}{Numeric. 1 percent critical value.}
 #'   \item{cv5}{Numeric. 5 percent critical value.}
 #'   \item{cv10}{Numeric. 10 percent critical value.}
 #'   \item{model}{Character. Model specification used.}
 #'   \item{breaks}{Integer. Number of breaks.}
+#'   \item{nsim}{Integer. Number of simulated statistics used.}
 #'   \item{decision}{Character. Test decision.}
 #' }
 #'
@@ -39,29 +46,47 @@
 #' \deqn{y_t = a_0 + a_1 t + \rho y_{t-1} + \sum_{j=1}^{m} \gamma_j DU_{jt} + \varepsilon_t}
 #' where \eqn{DU_{jt} = 1(t > TB_j)}.  The errors follow a GARCH(1,1) process:
 #' \deqn{h_t = \kappa + \alpha \varepsilon_{t-1}^2 + \beta h_{t-1}}
-#' The null hypothesis is \eqn{H_0: \rho = 1} (unit root).  Break dates are
-#' selected endogenously by a sequential maximum \eqn{|t|} search in the OLS
-#' mean equation.
+#' The null hypothesis is \eqn{H_0: \rho = 1} (unit root).
 #'
-#' Critical values are interpolated from Table III of Narayan and Liu (2015).
+#' Break dates are selected one at a time: each is the date with the largest
+#' \eqn{|t|} of its dummy in the OLS mean equation that already holds the
+#' dummies of the dates found before.
+#'
+#' The mean and the variance equation are estimated jointly by Gaussian maximum
+#' likelihood with \eqn{\kappa > 0}, \eqn{\alpha, \beta \ge 0} and
+#' \eqn{\alpha + \beta < 1}. The statistic is the t-ratio of
+#' \eqn{\hat\rho - 1} with a covariance matrix that is robust to non-normal
+#' errors (inverse information matrix on both sides of the outer product of the
+#' scores, mean coefficients only). If the likelihood cannot be maximized, all
+#' estimates are \code{NA} and a warning is given.
+#'
+#' The distribution under the null hypothesis depends on the sample size, the
+#' number of breaks, the trimming and the GARCH parameters. It is simulated:
+#' \code{nsim} random walks without breaks, of the length of the series and with
+#' normal GARCH(1,1) errors that have the estimated \eqn{\alpha} and
+#' \eqn{\beta}, go through the same break search and estimation. The critical
+#' values are the quantiles of these statistics and the p-value is
+#' \eqn{(1 + \#\{t^* \le t\}) / (\mathrm{nsim} + 1)}. They are not the values
+#' tabulated by Narayan and Liu (2015).
 #'
 #' @references
-#' Narayan, P. K., & Liu, R. (2015). A unit root model for trending time-series
-#' energy variables. \emph{Energy Economics}, 46, 1–9.
+#' Narayan, P. K. and Liu, R. (2015). A unit root model for trending time-series
+#' energy variables. \emph{Energy Economics}, 50, 391--402.
 #' \doi{10.1016/j.eneco.2014.11.021}
 #'
 #' @examples
 #' set.seed(42)
 #' y <- cumsum(rnorm(80))
-#' res <- garchur(y, breaks = 2, model = "ct")
+#' # nsim is small to keep the example short
+#' res <- garchur(y, breaks = 2, model = "ct", nsim = 99)
 #' print(res)
 #'
-#' @importFrom stats lm.fit plogis optim
 #' @export
 garchur <- function(y,
                     breaks = 2L,
                     model  = c("ct", "c"),
-                    trim   = 0.15) {
+                    trim   = 0.15,
+                    nsim   = 499L) {
 
   model  <- match.arg(model)
   breaks <- as.integer(breaks)
@@ -74,28 +99,48 @@ garchur <- function(y,
   if (breaks < 1L || breaks > 3L) stop("'breaks' must be 1, 2, or 3.")
   if (trim < 0.05 || trim > 0.30) stop("'trim' must be between 0.05 and 0.30.")
 
+  nsim <- as.integer(nsim)
+  if (length(nsim) != 1L || is.na(nsim) || (nsim != 0L && nsim < 99L))
+    stop("'nsim' must be 0 or at least 99.")
+
   ## ---- Step 1: Endogenous break-date selection (sequential max |t|) ----
   tb_idx <- .garchur_find_breaks(y, breaks, model, trim, N)
 
   ## ---- Step 2: GARCH(1,1) estimation ----
   result <- .garchur_estimate(y, tb_idx, model, N)
+  if (is.null(tb_idx)) tb_idx <- rep(NA_integer_, breaks)
 
-  ## ---- Step 3: Critical values ----
-  ab  <- result$alpha + result$beta
-  cvs <- .garchur_cv(N, ab, breaks, model)
-
-  ## ---- Decision ----
+  ## ---- Step 3: Simulated critical values and p-value ----
   stat <- result$stat
-  if (!is.finite(stat))
+  ab   <- result$alpha + result$beta
+  cvs  <- rep(NA_real_, 3L)
+  pval <- NA_real_
+  sims <- numeric(0)
+  if (!is.finite(stat)) {
     warning("The test statistic could not be computed; no decision is given.",
             call. = FALSE)
+  } else if (nsim > 0L) {
+    sims <- .garchur_null(nsim, N, result$alpha, result$beta, breaks, model, trim)
+    sims <- sims[is.finite(sims)]
+    if (length(sims) < 0.95 * nsim)
+      warning(sprintf("%d of %d simulated series gave no statistic.",
+                      nsim - length(sims), nsim), call. = FALSE)
+    if (length(sims) > 0L) {
+      cvs  <- unname(stats::quantile(sims, c(0.01, 0.05, 0.10)))
+      pval <- (1 + sum(sims <= stat)) / (length(sims) + 1)
+    }
+  }
+
+  ## ---- Decision ----
   decision <- if (!is.finite(stat))
     "Not available: the statistic could not be computed"
-  else if (stat < cvs[1L])
+  else if (is.na(pval))
+    "Not available: no critical values were simulated"
+  else if (pval <= 0.01)
     "Reject H0 at 1%: Strong evidence of stationarity"
-  else if (stat < cvs[2L])
+  else if (pval <= 0.05)
     "Reject H0 at 5%: Evidence of stationarity"
-  else if (stat < cvs[3L])
+  else if (pval <= 0.10)
     "Reject H0 at 10%: Weak evidence of stationarity"
   else
     "Cannot reject H0: Evidence of a unit root"
@@ -117,11 +162,13 @@ garchur <- function(y,
       loglik      = result$loglik,
       break_dates = tb_idx,
       nobs        = N,
+      pvalue      = pval,
       cv1         = cvs[1L],
       cv5         = cvs[2L],
       cv10        = cvs[3L],
       model       = model,
       breaks      = breaks,
+      nsim        = length(sims),
       decision    = decision
     ),
     class = "garchur"
@@ -132,200 +179,161 @@ garchur <- function(y,
 # ============================================================
 # Internal: sequential max |t| break-date selection
 # ============================================================
+## Rows are t = 2, ..., N. The dummies already found are kept as regressors
+## when the next date is searched. With e and Q the residuals and the
+## orthonormal basis of the other regressors, the squared t-ratio of a dummy d
+## rises with (d'e)^2 / d'(I - QQ')d, so sums over t > tb give all dates at once.
 #' @keywords internal
+#' @noRd
 .garchur_find_breaks <- function(y, n_breaks, model, trim, N) {
-  t_seq  <- seq_len(N)
   trim_n <- max(2L, floor(trim * N))
-  valid  <- (trim_n):(N - trim_n)
+  valid  <- trim_n:(N - trim_n)
   found  <- integer(0)
+  tail_sum <- function(v) rev(cumsum(rev(v)))
 
   for (b in seq_len(n_breaks)) {
-    best_t  <- 0
-    best_tb <- valid[1L]
-
-    for (tb in valid) {
-      if (tb %in% found) next
-
-      DU <- as.integer(t_seq > tb)
-      det <- if (model == "ct") cbind(1, t_seq) else matrix(1, N, 1L)
-      Xreg <- cbind(det, y[c(1L, seq_len(N - 1L))], DU)
-      fit  <- tryCatch(lm.fit(Xreg[-1L, ], y[-1L]), error = function(e) NULL)
-      if (is.null(fit)) next
-
-      n_eff <- nrow(Xreg) - 1L
-      k     <- ncol(Xreg)
-      ssr   <- sum(fit$residuals^2)
-      sigma2 <- ssr / max(1L, n_eff - k)
-      XtX_inv <- tryCatch(solve(crossprod(Xreg[-1L, ])), error = function(e) NULL)
-      if (is.null(XtX_inv)) next
-
-      coefs  <- as.numeric(XtX_inv %*% crossprod(Xreg[-1L, ], y[-1L]))
-      se_all <- sqrt(diag(XtX_inv) * sigma2)
-      ## DU coefficient is last column
-      du_pos <- ncol(Xreg)
-      t_du   <- abs(coefs[du_pos] / se_all[du_pos])
-      if (t_du > best_t) { best_t <- t_du; best_tb <- tb }
-    }
-    found <- c(found, best_tb)
-    ## Narrow valid range if needed
-    valid <- setdiff(valid, found)
+    qrz <- qr(.garchur_regressors(y, found, model, N))
+    if (qrz$rank < ncol(qrz$qr)) return(NULL)
+    Q <- qr.Q(qrz)
+    e <- qr.resid(qrz, y[-1L])
+    n <- N - 1L
+    m <- n:1 - rowSums(apply(Q, 2L, tail_sum)^2)
+    g <- tail_sum(e)^2 / m
+    g[m < 1e-8 * n] <- -Inf
+    cand  <- setdiff(valid, found)
+    found <- c(found, cand[which.max(g[cand])])   # t > tb starts at row tb
   }
   sort(found)
 }
 
-
-# ============================================================
-# Internal: GARCH(1,1) estimation via (approximate) ML
-# ============================================================
+## Constant, trend (model "ct"), y_{t-1} and the break dummies, t = 2, ..., N
 #' @keywords internal
-.garchur_estimate <- function(y, tb_idx, model, N) {
-  t_seq <- seq_len(N)
-
-  ## Build mean-equation regressors
-  det <- if (model == "ct") cbind(1, t_seq) else matrix(1, N, 1L)
-  DU_mat <- do.call(cbind, lapply(tb_idx, function(tb) as.integer(t_seq > tb)))
-  Xreg <- cbind(det, y[c(1L, seq_len(N - 1L))], DU_mat)
-
-  ## OLS residuals as starting values
-  fit_ols <- tryCatch(lm.fit(Xreg[-1L, ], y[-1L]), error = function(e) NULL)
-  if (is.null(fit_ols)) {
-    return(list(stat = NA_real_, rho = NA_real_, kappa = NA_real_,
-                alpha = NA_real_, beta = NA_real_, loglik = NA_real_))
-  }
-
-  eps_ols <- fit_ols$residuals
-  n_eff   <- length(eps_ols)
-  s2      <- sum(eps_ols^2) / n_eff
-
-  ## GARCH(1,1) log-likelihood
-  .garch11_ll <- function(theta) {
-    kappa  <- exp(theta[1L])
-    alpha  <- stats::plogis(theta[2L]) * 0.9
-    beta_g <- stats::plogis(theta[3L]) * 0.9
-    rho    <- stats::plogis(theta[4L]) * 2 - 1   # constrained (-1,1)
-
-    ## Update mean equation
-    coef_ols <- fit_ols$coefficients
-    rho_col  <- which(colnames(Xreg) == "")   ## fallback: assume rho is 3rd after det
-    ## Rebuild residuals using current rho
-    n_det <- if (model == "ct") 2L else 1L
-    ## Replace rho in coefficient vector
-    coef_use <- coef_ols
-    rho_idx  <- n_det + 1L    # position of y_{t-1}
-    coef_use[rho_idx] <- rho
-
-    eps <- y[-1L] - as.numeric(Xreg[-1L, ] %*% coef_use)
-
-    h <- numeric(n_eff)
-    h[1L] <- s2
-    for (t in 2:n_eff)
-      h[t] <- kappa + alpha * eps[t - 1L]^2 + beta_g * h[t - 1L]
-    h <- pmax(h, .Machine$double.eps)
-    -0.5 * sum(log(h) + eps^2 / h)
-  }
-
-  ## Optimise
-  init <- c(log(s2 * 0.05), 0, 0, 0)
-  opt  <- tryCatch(
-    stats::optim(init, function(th) -.garch11_ll(th),
-                 method = "Nelder-Mead",
-                 control = list(maxit = 2000, reltol = 1e-8)),
-    error = function(e) NULL
-  )
-
-  if (is.null(opt) || opt$convergence > 1L) {
-    ## Fallback: use OLS
-    n_det  <- if (model == "ct") 2L else 1L
-    rho_ols <- fit_ols$coefficients[n_det + 1L]
-    se_ols  <- sqrt(diag(tryCatch(solve(crossprod(Xreg[-1L, ])),
-                                  error = function(e) diag(ncol(Xreg)))) * s2)
-    tstat_ols <- (rho_ols - 1) / se_ols[n_det + 1L]
-    return(list(stat = tstat_ols, rho = rho_ols, kappa = s2 * 0.05,
-                alpha = 0.1, beta = 0.8, loglik = NA_real_))
-  }
-
-  th    <- opt$par
-  kappa  <- exp(th[1L])
-  alpha  <- stats::plogis(th[2L]) * 0.9
-  beta_g <- stats::plogis(th[3L]) * 0.9
-  rho    <- stats::plogis(th[4L]) * 2 - 1
-
-  n_det    <- if (model == "ct") 2L else 1L
-  rho_idx  <- n_det + 1L
-  coef_use <- fit_ols$coefficients
-  coef_use[rho_idx] <- rho
-  eps <- y[-1L] - as.numeric(Xreg[-1L, ] %*% coef_use)
-
-  ## GARCH-adjusted SE for rho
-  h <- numeric(n_eff)
-  h[1L] <- s2
-  for (t in 2:n_eff)
-    h[t] <- kappa + alpha * eps[t - 1L]^2 + beta_g * h[t - 1L]
-  h <- pmax(h, .Machine$double.eps)
-
-  ## Weighted OLS SE
-  W    <- diag(1 / h)
-  XW   <- t(Xreg[-1L, ]) %*% W
-  XWX  <- XW %*% Xreg[-1L, ]
-  XWX_inv <- tryCatch(solve(XWX), error = function(e) NULL)
-
-  if (is.null(XWX_inv)) {
-    tstat <- (rho - 1) / 0.1   ## rough fallback
-  } else {
-    se_rho <- sqrt(XWX_inv[rho_idx, rho_idx])
-    tstat  <- (rho - 1) / se_rho
-  }
-
-  list(
-    stat   = tstat,
-    rho    = rho,
-    kappa  = kappa,
-    alpha  = alpha,
-    beta   = beta_g,
-    loglik = -opt$value
-  )
+#' @noRd
+.garchur_regressors <- function(y, tb_idx, model, N) {
+  tt <- 2:N
+  cbind(1, if (model == "ct") tt, y[-N], outer(tt, tb_idx, ">") + 0)
 }
 
 
 # ============================================================
-# Internal: critical value table (Narayan & Liu 2015, Table III)
+# Internal: joint ML of the mean and the GARCH(1,1) equation
 # ============================================================
+## The mean regressors are put in an orthonormal basis and the residuals are
+## divided by their OLS standard deviation. The variance equation is written
+## in v = kappa / (1 - alpha - beta), p = alpha + beta and s = alpha / p, so
+## the constraints are bounds. The squared residual and the variance before the
+## first period are set to the OLS residual variance.
 #' @keywords internal
-.garchur_cv <- function(N, ab, n_breaks, model) {
-  ## Approximate critical values; interpolated from Table III of Narayan & Liu (2015).
-  ## The values depend on T and alpha+beta.  We provide the main entries.
+#' @noRd
+.garchur_estimate <- function(y, tb_idx, model, N) {
+  none <- list(stat = NA_real_, rho = NA_real_, kappa = NA_real_,
+               alpha = NA_real_, beta = NA_real_, loglik = NA_real_)
+  if (is.null(tb_idx)) return(none)
+  X   <- .garchur_regressors(y, tb_idx, model, N)
+  qrx <- qr(X)
+  k   <- ncol(X)
+  n   <- nrow(X)
+  if (qrx$rank < k) return(none)
+  e0  <- qr.resid(qrx, y[-1L])
+  s0  <- sqrt(mean(e0^2))
+  if (!is.finite(s0) || s0 <= 1e-10 * max(abs(y))) return(none)
+  e0  <- e0 / s0
+  Q   <- qr.Q(qrx) * sqrt(n)
 
-  ## Rows = sample size groups, cols = [ab_lo, ab_hi, cv1, cv5, cv10]
-  ## Model "ct", breaks = 2 (most common case):
-  if (model == "ct" && n_breaks == 2L) {
-    if (N <= 50L)       return(c(-6.24, -5.38, -5.00))
-    else if (N <= 100L) return(c(-5.92, -5.04, -4.65))
-    else if (N <= 200L) return(c(-5.71, -4.81, -4.42))
-    else                return(c(-5.57, -4.66, -4.27))
+  ar1 <- function(x, b, init = 0)
+    as.numeric(stats::filter(x, b, method = "recursive", init = init))
+  parts <- function(th) {
+    e <- e0 - as.numeric(Q %*% th[seq_len(k)])
+    v <- th[k + 1L]; p <- th[k + 2L]; s <- th[k + 3L]
+    a <- p * s
+    b <- p * (1 - s)
+    e2l <- c(1, e[-n]^2)
+    list(e = e, v = v, p = p, s = s, a = a, b = b, e2l = e2l,
+         h = ar1(v * (1 - p) + a * e2l, b, 1))
   }
-  if (model == "c" && n_breaks == 2L) {
-    if (N <= 50L)       return(c(-5.56, -4.63, -4.22))
-    else if (N <= 100L) return(c(-5.24, -4.31, -3.90))
-    else if (N <= 200L) return(c(-5.03, -4.10, -3.69))
-    else                return(c(-4.89, -3.96, -3.55))
+  nll <- function(th) {
+    z <- parts(th)
+    if (any(!is.finite(z$h)) || any(z$h <= 0)) return(1e10)
+    0.5 * sum(log(z$h) + z$e^2 / z$h)
   }
-  if (model == "ct" && n_breaks == 1L) {
-    if (N <= 50L)       return(c(-5.80, -4.93, -4.53))
-    else if (N <= 100L) return(c(-5.49, -4.61, -4.21))
-    else                return(c(-5.27, -4.38, -3.98))
+  ## sum_t w_t dh_t for a derivative dh_t = x_t + beta dh_{t-1} is sum_t x_t g_t
+  ## with g_t = w_t + beta g_{t+1}, so one backward recursion serves all
+  grad <- function(th) {
+    z  <- parts(th)
+    g  <- rev(ar1(rev(0.5 * (1 - z$e^2 / z$h) / z$h), z$b))
+    d1 <- sum(g)
+    da <- sum(g * z$e2l)
+    db <- sum(g * c(1, z$h[-n]))
+    c(-crossprod(Q, z$e * (2 * z$a * c(g[-1L], 0) + 1 / z$h)),
+      (1 - z$p) * d1,
+      -z$v * d1 + z$s * da + (1 - z$s) * db,
+      z$p * (da - db))
   }
-  if (model == "c" && n_breaks == 1L) {
-    if (N <= 50L)       return(c(-5.11, -4.18, -3.77))
-    else if (N <= 100L) return(c(-4.80, -3.87, -3.46))
-    else                return(c(-4.58, -3.65, -3.24))
-  }
-  if (model == "ct" && n_breaks == 3L) {
-    if (N <= 50L)       return(c(-6.68, -5.80, -5.40))
-    else if (N <= 100L) return(c(-6.35, -5.46, -5.06))
-    else                return(c(-6.13, -5.23, -4.82))
-  }
-  ## Default fallback
-  c(-6.00, -5.10, -4.70)
+
+  lower <- c(rep(-Inf, k), 1e-6, 0, 0)
+  upper <- c(rep(Inf, k), 1e6, 0.9999, 1)
+  fits  <- lapply(list(c(1, 0.9, 0.1), c(1, 0.4, 0.6)), function(st)
+    tryCatch(stats::nlminb(c(rep(0, k), st), nll, grad,
+                           lower = lower, upper = upper,
+                           control = list(iter.max = 500, eval.max = 1000)),
+             error = function(e) NULL))
+  ok <- vapply(fits, function(f) !is.null(f) && f$convergence == 0L &&
+                 is.finite(f$objective) && f$objective < 1e10, logical(1))
+  if (!any(ok)) return(none)
+  fits <- fits[ok]
+  th   <- fits[[which.min(vapply(fits, `[[`, numeric(1), "objective"))]]$par
+
+  ## Covariance matrix of the mean coefficients: inverse information matrix on
+  ## both sides of the sum of the outer products of the scores
+  z   <- parts(th)
+  dh  <- vapply(seq_len(k), function(j)
+    ar1(c(0, -2 * z$a * z$e[-n] * Q[-n, j]), z$b), numeric(n))
+  A   <- crossprod(Q / sqrt(z$h)) + 0.5 * crossprod(dh / z$h)
+  B   <- crossprod(Q * (z$e / z$h) + 0.5 * dh * ((z$e^2 / z$h - 1) / z$h))
+  Ai  <- tryCatch(chol2inv(chol(A)), error = function(e) NULL)
+  if (is.null(Ai)) return(none)
+  V   <- Ai %*% B %*% Ai
+
+  ## Back to the coefficients of X
+  Ri   <- backsolve(qr.R(qrx), diag(k)) * s0 * sqrt(n)
+  j    <- if (model == "ct") 3L else 2L
+  rho  <- qr.coef(qrx, y[-1L])[j] + sum(Ri[j, ] * th[seq_len(k)])
+  se   <- sqrt(sum(Ri[j, ] * (V %*% Ri[j, ])))
+  list(stat   = unname((rho - 1) / se),
+       rho    = unname(rho),
+       kappa  = z$v * (1 - z$p) * s0^2,
+       alpha  = z$a,
+       beta   = z$b,
+       loglik = -nll(th) - n * log(s0) - 0.5 * n * log(2 * pi))
+}
+
+
+# ============================================================
+# Internal: distribution of the statistic under the null hypothesis
+# ============================================================
+## Random walks without breaks and with normal GARCH(1,1) errors; the break
+## search and the estimation are repeated in each. The scale of the errors and
+## a drift (model "ct") do not matter for the statistic.
+#' @keywords internal
+#' @noRd
+.garchur_null <- function(nsim, N, alpha, beta, breaks, model, trim) {
+  burn <- 200L
+  M    <- N + burn
+  vapply(seq_len(nsim), function(i) {
+    z <- stats::rnorm(M)
+    if (alpha > 0) {
+      h <- 1
+      e <- z
+      for (t in 2:M) {
+        h    <- 1 - alpha - beta + (alpha * z[t - 1L]^2 + beta) * h
+        e[t] <- z[t] * sqrt(h)
+      }
+      z <- e
+    }
+    y <- cumsum(z[burn + seq_len(N)])
+    .garchur_estimate(y, .garchur_find_breaks(y, breaks, model, trim, N),
+                      model, N)$stat
+  }, numeric(1))
 }
 
 
@@ -336,7 +344,7 @@ garchur <- function(y,
 #' @return Invisibly returns \code{x}.
 #' @export
 print.garchur <- function(x, ...) {
-  cat("GARCH Unit Root Test (Narayan & Liu, 2015)\n")
+  cat("GARCH Unit Root Test (Narayan and Liu, 2015)\n")
   cat(strrep("-", 60), "\n")
   cat(sprintf("Model        : %s\n",
               if (x$model == "ct") "Constant + Trend" else "Constant"))
@@ -357,8 +365,11 @@ print.garchur <- function(x, ...) {
   cat("\nUnit Root Test:\n")
   cat(sprintf("  rho              : %.6f\n", x$rho))
   cat(sprintf("  t-statistic      : %.4f\n", x$stat))
-  cat(sprintf("  Critical values  : 1%% = %.4f  5%% = %.4f  10%% = %.4f\n",
-              x$cv1, x$cv5, x$cv10))
+  if (x$nsim > 0L) {
+    cat(sprintf("  p-value          : %.4f (%d simulations)\n", x$pvalue, x$nsim))
+    cat(sprintf("  Critical values  : 1%% = %.4f  5%% = %.4f  10%% = %.4f\n",
+                x$cv1, x$cv5, x$cv10))
+  }
   cat(sprintf("  Decision         : %s\n", x$decision))
   invisible(x)
 }
